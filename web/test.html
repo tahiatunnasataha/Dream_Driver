@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Engine test</title></head>
+<body style="font-family: sans-serif; background: #222; color: #eee; padding: 20px">
+  <h2>Engine test</h2>
+  <canvas id="c" width="64" height="64" style="width: 256px; image-rendering: pixelated"></canvas>
+  <pre id="log">Loading model.json…</pre>
+  <script src="engine.js"></script>
+  <script>
+    const log = t => document.getElementById("log").textContent += "\n" + t;
+    const maxDiff = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+
+    loadModel("model.json").then(M => {
+      log("loaded. z=" + M.z + ", K=" + M.K + ", hidden=" + M.hidden);
+      const T = M.test;
+
+      // 1) decoder: compare with PyTorch
+      let t0 = performance.now();
+      const img = decode(M, Float32Array.from(T.z));
+      log(`decode took ${(performance.now() - t0).toFixed(0)} ms`);
+      log("decoder max difference: " + maxDiff(Array.from(img.slice(0, 10)), T.img_first10).toExponential(2));
+      log("picture sum: JS " + img.reduce((a, b) => a + b, 0).toFixed(2) + "  vs PyTorch " + T.img_sum.toFixed(2));
+
+      // 2) imagination: compare one step with PyTorch
+      const mem = { h: new Float32Array(M.hidden), c: new Float32Array(M.hidden) };
+      const r = imagine(M, Float32Array.from(T.z), T.action, mem);
+      log("imagination max difference: " + maxDiff(Array.from(r.out.slice(0, 10)), T.rnn_first10).toExponential(2));
+
+      // 3) draw the decoded picture (channels are stored as C,H,W)
+      const ctx = document.getElementById("c").getContext("2d");
+      const id = ctx.createImageData(64, 64);
+      for (let p = 0; p < 4096; p++) {
+        id.data[4 * p] = img[p] * 255;               // red   = channel 0
+        id.data[4 * p + 1] = img[4096 + p] * 255;    // green = channel 1
+        id.data[4 * p + 2] = img[8192 + p] * 255;    // blue  = channel 2
+        id.data[4 * p + 3] = 255;
+      }
+      ctx.putImageData(id, 0, 0);
+    }).catch(e => log("ERROR: " + e));
+  </script>
+</body>
+</html>

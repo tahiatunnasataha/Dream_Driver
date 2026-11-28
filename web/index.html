@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Dream Driver</title>
+<style>
+  body { margin: 0; background: #1d1f22; color: #f3f3ef; font: 16px/1.5 system-ui, sans-serif; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 20px 16px; }
+  h1 { margin: 0 0 4px; font-size: 40px; }
+  h3 { margin: 16px 0 6px; font-size: 17px; }
+  .muted { color: #b4b8bd; margin: 0; }
+  .game { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 20px; margin-top: 16px; }
+  .screen { padding: 10px; border-radius: 6px;
+            background: repeating-linear-gradient(90deg, #e0322f 0 22px, #ececec 22px 44px); }
+  .screen.ghost { background: repeating-linear-gradient(90deg, #6a8cff 0 22px, #ececec 22px 44px); }   /* NEW */
+  canvas { display: block; width: 100%; aspect-ratio: 1; image-rendering: pixelated; background: #000; }
+  .panel { background: #272a2e; border: 1px solid #3a3e44; border-radius: 8px; padding: 14px 16px; }
+  button { font: inherit; min-height: 40px; padding: 6px 14px; margin: 3px 4px 3px 0; border-radius: 6px;
+           border: 1px solid #3a3e44; background: #33373c; color: inherit; cursor: pointer; }
+  button:hover { background: #3d4248; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.on { background: #66cc66; color: #10200f; border-color: #66cc66; }
+  button.rec-on { background: #e0322f; color: #fff; border-color: #e0322f; }
+  input[type=range] { width: 100%; }
+  .big { font-size: 28px; font-weight: 700; }
+  .row { display: grid; grid-template-columns: 2.8em 40px minmax(0, 1fr) 40px 3em; gap: 8px; align-items: center; margin: 4px 0; }
+  .row canvas { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 3px; }
+  .row[hidden] { display: none; }
+  .sliders, .lab { margin-top: 20px; }
+  .extra { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 20px; }
+  #heat { height: 90px; aspect-ratio: auto; border-radius: 3px; }
+  .meter { display: grid; grid-template-columns: 8em minmax(0, 1fr) 3em; gap: 10px; align-items: center; margin: 6px 0; }
+  .bar { height: 10px; background: #16181a; border-radius: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #66cc66; }
+  .bar.blue i { background: #6a8cff; }                                    /* NEW */
+  textarea { width: 100%; min-height: 70px; box-sizing: border-box; font: 13px monospace;
+             background: #16181a; color: inherit; border: 1px solid #3a3e44; border-radius: 6px; padding: 8px; }
+  #msg { color: #66cc66; min-height: 1.5em; }
+  .pad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .pad button { margin: 0; min-height: 56px; font-size: 20px; touch-action: none;
+                user-select: none; -webkit-user-select: none; }
+  .pad button.held { background: #66cc66; color: #10200f; }
+  #lifeMsg { font-size: 20px; font-weight: 700; margin: 10px 0 0; }
+  .race { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; align-items: center; }   /* NEW */
+  #raceMsg { font-size: 20px; font-weight: 700; margin: 8px 0 0; }        /* NEW */
+  @media (max-width: 700px) { .game, .extra, .race { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>My Dream Driver</h1>
+  <p class="muted">Every frame is imagined by my world model. There is no game engine here.</p>
+
+  <div class="game">
+    <div>
+      <div class="screen"><canvas id="dream" width="64" height="64"></canvas></div>
+      <div class="pad">
+        <button data-key="ArrowLeft">◀</button>
+        <button data-key="ArrowUp">Gas</button>
+        <button data-key="ArrowDown">Brake</button>
+        <button data-key="ArrowRight">▶</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <p id="status">Loading model…</p>
+      <button id="play" class="on">Pause</button>
+      <button id="wake">Wake up</button>
+
+      <h3>Temperature τ <span id="tauVal" class="big">1.00</span></h3>
+      <input id="tau" type="range" min="0.1" max="2.5" step="0.05" value="1">
+      <div id="presets">
+        <button data-t="0.3">0.3</button><button data-t="1">1.0</button>
+        <button data-t="1.15">1.15</button><button data-t="2">2.0</button>
+      </div>
+
+      <h3>Auto wake-up every</h3>
+      <div id="wakes">
+        <button data-w="0" class="on">Off</button><button data-w="50">50</button><button data-w="100">100</button>
+        <span class="muted">steps</span>
+      </div>
+
+      <h3>Dream step <span id="step" class="big">0</span></h3>
+      <p class="muted">Keys: ← → steer, ↑ gas, ↓ brake, R wake up, Space pause. Or hold the buttons.</p>
+    </div>
+  </div>
+
+  <!-- NEW: race the ghost -->
+  <div class="panel lab">
+    <h3>Race the ghost</h3>
+    <div class="race">
+      <div class="screen ghost"><canvas id="ghost" width="64" height="64"></canvas></div>
+      <div>
+        <p class="muted">The ghost is a 289-number driver trained only inside this dream (CMA-ES, like the paper).
+           In a race it drives its own copy of the dream from the same starting scene as you.
+           Score = how much road surrounds the car. Press R to start a new race.</p>
+        <button id="race">Race the ghost: off</button>
+        <button id="ghostMine">Ghost drives my car: off</button>
+        <div class="meter"><span>You</span><div class="bar"><i id="youBar"></i></div><span id="youNum">0%</span></div>
+        <div class="meter"><span>Ghost</span><div class="bar blue"><i id="ghostBar"></i></div><span id="ghostNum">0%</span></div>
+        <p id="raceMsg">Loading the ghost…</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel lab">
+    <h3>Experiment: how long does the dream keep its road?</h3>
+    <p class="muted">The dream autopilot steers using only the dream picture. "Road lost" means grey pixels dropped below 2%.
+       Turn on autopilot and wake-when-lost, let it run about a minute, note the average, then change one setting and compare.</p>
+    <div>
+      <button id="pilot">Dream autopilot: off</button>
+      <button id="autoTau">Auto τ: off</button>
+      <button id="wakeLost">Wake when road is lost: off</button>
+      <button id="resetStats">Reset results</button>
+    </div>
+    <div class="meter"><span>Road visible</span><div class="bar"><i id="roadBar"></i></div><span id="roadNum">0%</span></div>
+    <div class="meter"><span>Unsure (active 5)</span><div class="bar"><i id="actBar"></i></div><span id="actNum">0%</span></div>
+    <p id="lifeMsg">No results yet.</p>
+  </div>
+
+  <div class="extra">
+    <div class="panel">
+      <h3>Under the hood</h3>
+      <div class="meter"><span>Uncertainty</span><div class="bar"><i id="uncBar"></i></div><span id="uncNum">0%</span></div>
+      <canvas id="heat" width="32" height="5"></canvas>
+      <p class="muted">Each column is one of the 32 numbers; its 5 cells are the 5 possible futures.
+         One bright cell = confident. Several dim cells = torn between futures. Watch what temperature does.</p>
+    </div>
+
+    <div class="panel">
+      <h3>Record and replay</h3>
+      <button id="rec">Record</button>
+      <button id="replay" disabled>Replay</button>
+      <button id="copy" disabled>Copy recording</button>
+      <p id="msg">Recordings replay exactly: same seed, same keys, same dream. (Turn the race off while recording.)</p>
+      <textarea id="paste" placeholder="Paste a recording here"></textarea>
+      <button id="load">Load and replay</button>
+    </div>
+  </div>
+
+  <div class="panel sliders">
+    <h3>Paint the dream</h3>
+    <p class="muted">Each slider is one of the 32 numbers, sorted by how much it changes the picture.
+       Pictures show that number pushed low and high. Pause, drag, then press Play.</p>
+    <div id="lat"><p class="muted">Measuring sliders…</p></div>
+    <button id="allLat">Show all 32</button>
+  </div>
+</div>
+
+<script src="engine.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const S = { tau: 1, playing: true, autoWake: 0, steps: 0, keys: new Set(),
+            recording: null, last: null, replay: null,
+            pilot: false, autoTau: false, wakeLost: false,
+            lives: [], roadAlive: true, pendingWake: false, uAct: 0, img: null,
+            race: false, ghostMine: false, myScore: 0, runSteps: 0 };      // NEW
+let M = null, z, mem;
+let active = [];
+let ghostW = null;                    // NEW: the ghost's 289 numbers
+let G = null;                         // NEW: the ghost's own dream { z, mem, img, score }
+
+function draw(img, canvas = $("dream")) {
+  const ctx = canvas.getContext("2d");
+  const id = ctx.createImageData(64, 64);
+  for (let p = 0; p < 4096; p++) {
+    id.data[4 * p] = img[p] * 255;
+    id.data[4 * p + 1] = img[4096 + p] * 255;
+    id.data[4 * p + 2] = img[8192 + p] * 255;
+    id.data[4 * p + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+}
+
+function isRoad(img, p) {
+  const r = img[p], g = img[4096 + p], b = img[8192 + p];
+  return Math.abs(r - g) < 0.1 && Math.abs(g - b) < 0.1 && g < 0.6;
+}
+function roadFraction(img) {
+  let n = 0;
+  for (let p = 0; p < 4096; p++) if (isRoad(img, p)) n++;
+  return n / 4096;
+}
+
+// ---- NEW: the same reward the ghost was trained on: road in the ring around the car ----
+function ringReward(img) {
+  let grey = 0, total = 0;
+  for (let y = 40; y < 53; y++)
+    for (let x = 25; x < 39; x++) {
+      if (y >= 44 && y < 51 && x >= 30 && x < 34) continue;      // skip the car itself
+      total++;
+      if (isRoad(img, y * 64 + x)) grey++;
+    }
+  return grey / total;
+}
+
+// ---- NEW: the ghost driver: steer = tanh(w · [z, h, 1]) ----
+function ghostSteer(zz, h) {
+  let s = ghostW[288];                                   // bias
+  for (let i = 0; i < 32; i++) s += ghostW[i] * zz[i];
+  for (let j = 0; j < 256; j++) s += ghostW[32 + j] * h[j];
+  return Math.tanh(s);
+}
+
+function dreamPilot(img) {
+  let sx = 0, n = 0;
+  for (let y = 20; y < 40; y++)
+    for (let x = 0; x < 64; x++)
+      if (isRoad(img, y * 64 + x)) { sx += x; n++; }
+  if (n < 10) return 0;
+  const err = sx / n - 32;
+  return Math.max(-1, Math.min(1, err / 8));
+}
+
+function autoTauValue() {
+  const target = 1.6 - 2.0 * S.uAct;
+  const smooth = 0.8 * S.tau + 0.2 * target;
+  return Math.round(Math.max(0.2, Math.min(2.0, smooth)) * 100) / 100;
+}
+
+function trackRoad() {
+  const f = roadFraction(S.img);
+  $("roadBar").style.width = Math.min(100, f * 300).toFixed(0) + "%";
+  $("roadNum").textContent = (100 * f).toFixed(0) + "%";
+  if (S.roadAlive && f < 0.02) {
+    S.roadAlive = false;
+    S.lives.push(S.steps);
+    showLives();
+    if (S.wakeLost) S.pendingWake = true;
+  }
+}
+function showLives() {
+  const n = S.lives.length;
+  if (!n) { $("lifeMsg").textContent = "No results yet."; return; }
+  const avg = S.lives.reduce((a, b) => a + b, 0) / n;
+  $("lifeMsg").textContent = `Road lost ${n} times · last: ${S.lives[n - 1]} steps · average: ${avg.toFixed(0)} steps`;
+}
+
+// ---- NEW: race scoreboard ----
+function showRace() {
+  if (!S.runSteps) { $("youBar").style.width = $("ghostBar").style.width = "0%"; $("youNum").textContent = $("ghostNum").textContent = "0%"; return; }
+  const you = 100 * S.myScore / S.runSteps, gh = 100 * G.score / S.runSteps;
+  $("youBar").style.width = you.toFixed(0) + "%"; $("youNum").textContent = you.toFixed(0) + "%";
+  $("ghostBar").style.width = gh.toFixed(0) + "%"; $("ghostNum").textContent = gh.toFixed(0) + "%";
+  $("raceMsg").textContent = `Step ${S.runSteps}: ` + (Math.abs(you - gh) < 2 ? "neck and neck!" : you > gh ? "you're ahead! 🏁" : "the ghost is ahead 👻");
+}
+
+function freshMemory() { mem = { h: new Float32Array(M.hidden), c: new Float32Array(M.hidden) }; }
+
+function wake(manual = false) {
+  z = Float32Array.from(M.anchors[Math.floor(rand() * M.anchors.length)]);
+  freshMemory();
+  S.steps = 0;
+  $("step").textContent = 0;
+  if (manual && S.recording) S.recording.actions.push("wake");
+  S.img = decode(M, z);
+  draw(S.img);
+  S.roadAlive = roadFraction(S.img) >= 0.02;
+  // NEW: the ghost starts its own dream from the same scene; the race restarts
+  G = { z: Float32Array.from(z), mem: { h: new Float32Array(M.hidden), c: new Float32Array(M.hidden) }, img: S.img, score: 0 };
+  draw(G.img, $("ghost"));
+  S.myScore = 0; S.runSteps = 0;
+  showRace();
+  syncSliders();
+}
+
+function keysToAction() {
+  const k = S.keys;
+  return [(k.has("ArrowRight") ? 1 : 0) - (k.has("ArrowLeft") ? 1 : 0),
+          k.has("ArrowUp") ? 1 : 0.3,
+          k.has("ArrowDown") ? 1 : 0];
+}
+
+function tick() {
+  if (S.replay && S.replay.i >= S.replay.actions.length) { finishReplay(); return; }
+  if (S.pendingWake) { S.pendingWake = false; wake(); return; }
+  if (S.autoWake && S.steps >= S.autoWake) { wake(); return; }
+  let a;
+  if (S.replay) {
+    const item = S.replay.actions[S.replay.i++];
+    if (item === "wake") { wake(); return; }
+    if (item.autoWake !== undefined) { setAutoWake(item.autoWake); return; }
+    a = item.slice(0, 3);
+    setTau(item[3]);
+  } else {
+    a = keysToAction();
+    const steering = S.keys.has("ArrowLeft") || S.keys.has("ArrowRight");
+    if (S.ghostMine && ghostW && !steering) a = [ghostSteer(z, mem.h), 0.5, 0];   // NEW: ghost drives your car
+    else if (S.pilot && !steering) a[0] = dreamPilot(S.img);
+    if (S.autoTau) setTau(autoTauValue());
+    if (S.recording) S.recording.actions.push([...a, S.tau]);
+  }
+  const r = imagine(M, z, a, mem);
+  mem = r.mem;
+  const s = sampleNext(M, r.out, S.tau);
+  z = s.z;
+  S.img = decode(M, z);
+  draw(S.img);
+  syncSliders();
+  showMixture(s.pi);
+  trackRoad();
+
+  // NEW: the ghost drives its own copy of the dream
+  if (S.race && ghostW && G) {
+    const ga = [ghostSteer(G.z, G.mem.h), 0.5, 0];        // gas 0.5, exactly like in training
+    const gr = imagine(M, G.z, ga, G.mem);
+    G.mem = gr.mem;
+    G.z = sampleNext(M, gr.out, S.tau).z;
+    G.img = decode(M, G.z);
+    draw(G.img, $("ghost"));
+    G.score += ringReward(G.img);
+    S.myScore += ringReward(S.img);
+    S.runSteps++;
+    showRace();
+  }
+
+  S.steps++;
+  $("step").textContent = S.steps;
+}
+
+function showMixture(pi) {
+  const Z = M.z, K = M.K, ctx = $("heat").getContext("2d");
+  const id = ctx.createImageData(Z, K);
+  let entropy = 0, entAct = 0;
+  for (let d = 0; d < Z; d++)
+    for (let k = 0; k < K; k++) {
+      const p = pi[d * K + k], q = 4 * (k * Z + d);
+      id.data[q] = 40 + 62 * p; id.data[q + 1] = 42 + 162 * p; id.data[q + 2] = 46 + 56 * p; id.data[q + 3] = 255;
+      if (p > 1e-9) {
+        entropy -= p * Math.log(p);
+        if (active.includes(d)) entAct -= p * Math.log(p);
+      }
+    }
+  ctx.putImageData(id, 0, 0);
+  const u = entropy / (Z * Math.log(K));
+  S.uAct = active.length ? entAct / (active.length * Math.log(K)) : u;
+  $("uncBar").style.width = (100 * u).toFixed(0) + "%";
+  $("uncNum").textContent = (100 * u).toFixed(0) + "%";
+  $("actBar").style.width = (100 * S.uAct).toFixed(0) + "%";
+  $("actNum").textContent = (100 * S.uAct).toFixed(0) + "%";
+}
+
+// ---- record and replay ----
+const msg = t => $("msg").textContent = t;
+const sumZ = () => z.reduce((a, b) => a + b, 0);
+
+$("rec").onclick = () => {
+  if (S.recording) {
+    S.recording.endCheck = sumZ();
+    S.last = S.recording; S.recording = null;
+    $("rec").textContent = "Record"; $("rec").classList.remove("rec-on");
+    $("replay").disabled = $("copy").disabled = false;
+    msg(`Recorded ${S.last.actions.filter(x => Array.isArray(x)).length} steps.`);
+  } else {
+    const s = Math.floor(Math.random() * 1e9);
+    setSeed(s); freshMemory(); S.steps = 0;
+    S.recording = { seed: s, autoWake: S.autoWake, z: Array.from(z), actions: [] };
+    $("rec").textContent = "Stop"; $("rec").classList.add("rec-on");
+    msg("Recording… drive! (Don't drag sliders while recording.)");
+    setPlaying(true);
+  }
+};
+
+function startReplay(r) {
+  if (S.recording) $("rec").onclick();
+  setSeed(r.seed); z = Float32Array.from(r.z); freshMemory(); S.steps = 0;
+  setAutoWake(r.autoWake);
+  S.replay = { actions: r.actions, i: 0, endCheck: r.endCheck };
+  S.img = decode(M, z); draw(S.img); setPlaying(true);
+  msg("Replaying…");
+}
+
+function finishReplay() {
+  const same = Math.abs(sumZ() - S.replay.endCheck) < 1e-4;
+  S.replay = null; setPlaying(false);
+  msg(same ? "Replay finished: identical to the recording ✓" : "Replay finished, but it differs from the recording.");
+}
+
+$("replay").onclick = () => startReplay(S.last);
+$("copy").onclick = async () => {
+  const text = JSON.stringify(S.last);
+  try { await navigator.clipboard.writeText(text); msg("Copied! Paste it into the box (or a file) to keep it."); }
+  catch (e) { $("paste").value = text; msg("Copy was blocked, so the recording is in the box below."); }
+};
+$("load").onclick = () => {
+  try { startReplay(JSON.parse($("paste").value)); }
+  catch (e) { msg("Could not read that recording: " + e.message); }
+};
+
+// ---- paint the dream ----
+let sliders = [], showAll = false;
+
+function buildSliders() {
+  const base = new Float32Array(M.z);
+  for (const a of M.anchors) for (let d = 0; d < M.z; d++) base[d] += a[d] / M.anchors.length;
+  const info = [];
+  for (let d = 0; d < M.z; d++) {
+    const lo = Float32Array.from(base); lo[d] -= 2.5;
+    const hi = Float32Array.from(base); hi[d] += 2.5;
+    const a = decode(M, lo), b = decode(M, hi);
+    let change = 0;
+    for (let i = 0; i < a.length; i++) change += Math.abs(a[i] - b[i]);
+    info.push({ d, change, a, b });
+  }
+  info.sort((p, q) => q.change - p.change);
+  active = info.slice(0, 5).map(o => o.d);
+
+  $("lat").innerHTML = info.map((o, rank) => `
+    <label class="row" data-rank="${rank}" ${rank >= 8 ? "hidden" : ""}>
+      <span>z${o.d}</span>
+      <canvas width="64" height="64"></canvas>
+      <input type="range" min="-3.5" max="3.5" step="0.05" value="0">
+      <canvas width="64" height="64"></canvas>
+      <span class="muted">${(o.change / 1000).toFixed(1)}</span>
+    </label>`).join("");
+
+  sliders = info.map((o, rank) => {
+    const row = $("lat").children[rank];
+    const [low, high] = row.querySelectorAll("canvas");
+    draw(o.a, low); draw(o.b, high);
+    const input = row.querySelector("input");
+    input.oninput = () => { z[o.d] = +input.value; S.img = decode(M, z); draw(S.img); };
+    return { d: o.d, input };
+  });
+  syncSliders();
+}
+
+function syncSliders() {
+  for (const s of sliders)
+    if (document.activeElement !== s.input) s.input.value = z[s.d].toFixed(2);
+}
+
+$("allLat").onclick = () => {
+  showAll = !showAll;
+  document.querySelectorAll("#lat .row").forEach(r => r.hidden = !showAll && +r.dataset.rank >= 8);
+  $("allLat").textContent = showAll ? "Show top 8" : "Show all 32";
+};
+
+// ---- controls ----
+function setTau(t) { S.tau = t; $("tau").value = t; $("tauVal").textContent = t.toFixed(2); }
+$("tau").oninput = e => setTau(+e.target.value);
+document.querySelectorAll("#presets button").forEach(b => b.onclick = () => setTau(+b.dataset.t));
+
+function setPlaying(p) { S.playing = p; $("play").textContent = p ? "Pause" : "Play"; }
+$("play").onclick = () => setPlaying(!S.playing);
+$("wake").onclick = () => wake(true);
+
+function setAutoWake(n) {
+  S.autoWake = n;
+  if (S.recording) S.recording.actions.push({ autoWake: n });
+  document.querySelectorAll("#wakes button").forEach(x => x.classList.toggle("on", +x.dataset.w === n));
+}
+document.querySelectorAll("#wakes button").forEach(b => b.onclick = () => setAutoWake(+b.dataset.w));
+
+function toggle(id, key, label, after) {
+  $(id).onclick = () => {
+    S[key] = !S[key];
+    $(id).textContent = `${label}: ${S[key] ? "on" : "off"}`;
+    $(id).classList.toggle("on", S[key]);
+    if (after) after();
+  };
+}
+toggle("pilot", "pilot", "Dream autopilot");
+toggle("autoTau", "autoTau", "Auto τ");
+toggle("wakeLost", "wakeLost", "Wake when road is lost");
+toggle("race", "race", "Race the ghost", () => { if (S.race) wake(); });   // NEW: a race starts fresh
+toggle("ghostMine", "ghostMine", "Ghost drives my car");                     // NEW
+$("resetStats").onclick = () => { S.lives = []; showLives(); };
+
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.key.startsWith("Arrow")) { S.keys.add(e.key); e.preventDefault(); }
+  if (e.key === " ") { setPlaying(!S.playing); e.preventDefault(); }
+  if (e.key === "r" || e.key === "R") wake(true);
+});
+addEventListener("keyup", e => S.keys.delete(e.key));
+
+document.querySelectorAll(".pad button").forEach(b => {
+  const key = b.dataset.key;
+  const down = e => { e.preventDefault(); S.keys.add(key); b.classList.add("held"); };
+  const up = () => { S.keys.delete(key); b.classList.remove("held"); };
+  b.addEventListener("pointerdown", down);
+  b.addEventListener("pointerup", up);
+  b.addEventListener("pointerleave", up);
+  b.addEventListener("pointercancel", up);
+});
+
+// ---- start ----
+loadModel("model.json").then(model => {
+  M = model;
+  $("status").textContent = `Model loaded: ${M.z} numbers, ${M.K} futures each.`;
+  wake();
+  setTimeout(buildSliders, 50);
+  setInterval(() => { if (S.playing) tick(); }, 66);
+  // NEW: load the ghost (a separate small file)
+  fetch("controller.json").then(r => r.json()).then(c => {
+    ghostW = Float32Array.from(c.w);
+    $("raceMsg").textContent = "Ghost ready. Turn on the race!";
+  }).catch(() => {
+    $("raceMsg").textContent = "No ghost found: run export_controller.py first.";
+    $("race").disabled = $("ghostMine").disabled = true;
+  });
+}).catch(e => $("status").textContent = "Could not load model: " + e);
+</script>
+</body>
+</html>
